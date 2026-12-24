@@ -1,6 +1,8 @@
 {
 const $=s=>document.querySelector(s), app=$('#app'), LS='knock-v1', HOSTED=/(^|\.)(claude\.ai|claudeusercontent\.com)$/.test(location.hostname),
  URL_=HOSTED?'https://claude.ai/artifact/1MhW1FrPVnHsw3gtCSjPvR':location.origin+location.pathname; // on its own website, Knock's link is wherever it is hosted
+// Opened from the Home Screen icon. iPhone gives that app its own storage, apart from Safari's.
+const APP=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pick=a=>a[Math.floor(Math.random()*a.length)], wait=ms=>new Promise(r=>setTimeout(r,ms));
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -12,7 +14,7 @@ const plural=(n,w)=>n+' '+w+(n===1?'':'s');
 
 // ---------- saved state ----------
 const RULES={mins:10,max:4,gap:45,close:23,open:6,n:1,grow:true};
-const fresh=()=>({ready:false,cfgAt:0,apps:['instagram'],own:[],acts:['breathe','reason','read','trivia'],mine:[],rules:{...RULES},pend:null,days:{},seen:[]});
+const fresh=()=>({ready:false,cfgAt:0,apps:['instagram'],own:[],acts:['breathe','reason','read','trivia'],mine:[],rules:{...RULES},pend:null,days:{},seen:[],moved:false,lockDay:''});
 let S=fresh(), had=false, doc=null, loaded=false, writing=false, again=false;
 try{const v=JSON.parse(localStorage.getItem(LS));if(v){S={...S,...v};had=true}}catch(e){}
 function merge(a,b){ // newest choices win; what happened on any device is kept
@@ -23,7 +25,12 @@ function merge(a,b){ // newest choices win; what happened on any device is kept
     m.days[k]={no:Math.max(x.no||0,y.no||0),tests:Math.max(x.tests||0,y.tests||0),passes:[...seen.values()].sort((p,q)=>p.at-q.at)};
   } return m;
 }
-function local(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
+// iPhone copies a site's cookies, and nothing else, into the app when it is added to the Home Screen. So Safari
+// keeps the choices and today's keys in a cookie, and the app starts from them the first time it opens.
+const CK='knock_setup';
+function local(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}
+  if(!APP&&!HOSTED){const k=dkey(),{moved,seen,days,...c}=S,v=encodeURIComponent(JSON.stringify({...c,days:days[k]?{[k]:days[k]}:{}}));if(v.length<3800)document.cookie=`${CK}=${v};path=${location.pathname.replace(/[^/]*$/,'')};max-age=31536000;SameSite=Lax`}}
+if(APP&&!had){try{const v=document.cookie.split('; ').find(c=>c.startsWith(CK+'='));if(v){S={...S,...JSON.parse(decodeURIComponent(v.slice(CK.length+1)))};had=true;local()}}catch(e){}}
 async function remote(){ if(!doc||!loaded)return; if(writing){again=true;return} writing=true;
   try{await doc.set(JSON.parse(JSON.stringify(S)))}catch(e){} writing=false; if(again){again=false;remote()} }
 function save(choice){ if(choice)S.cfgAt=Date.now(); Object.keys(S.days).sort().slice(0,-60).forEach(k=>delete S.days[k]); local(); remote(); }
@@ -50,6 +57,7 @@ function status(now=Date.now()){
   const last=Object.values(S.days).flatMap(d=>d.passes||[]).sort((a,b)=>b.at-a.at)[0];
   const end=last?last.at+last.mins*6e4:0;
   if(now<end) return {k:'live',until:hm(new Date(end)),end,app:last.app};
+  if(S.lockDay===dkey()) return {k:'cap',until:r.open?hr(r.open):'midnight'};
   if((r.close<24&&h>=r.close)||h<r.open) return {k:'night',until:hr(r.open)};
   if(D.passes.length>=r.max) return {k:'cap',until:r.open?hr(r.open):'midnight'};
   if(last&&now<end+r.gap*6e4) return {k:'gap',until:hm(new Date(end+r.gap*6e4))};
@@ -68,7 +76,7 @@ async function copy(t){try{await navigator.clipboard.writeText(t);return true}ca
 // ---------- drawing ----------
 const pic=(p)=>ICONS[p]?`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${ICONS[p]}</svg>`:`<b>${esc(p)}</b>`;
 const door=(a,open=0,tag='div',cls='')=>`<${tag} class="door ${cls}" ${tag==='button'?`data-app="${esc(a.id)}" aria-label="${esc(a.name)}"`:''} style="--c:${a.c};--f:${a.f}"><span class="frame"><span class="room"><i></i><i></i><i></i><i></i></span></span><span class="leaf" style="transform:rotateY(${-Math.round(open*78)}deg)"><span class="win">${pic(a.pic)}</span><span class="name">${esc(a.name)}</span><span class="pan"></span><span class="knob"></span></span></${tag}>`;
-const keySvg=u=>`<svg class="${u?'used':''}" viewBox="0 0 42 22" aria-hidden="true"><path d="M18 9h22v5h-3v5h-4v-5h-3v4h-4v-4h-8z" fill="#e0a51c"/><circle cx="11" cy="11" r="10" fill="#ffd34d"/><circle cx="11" cy="11" r="10" fill="none" stroke="#e0a51c" stroke-width="2"/><circle cx="9" cy="11" r="3" fill="var(--paper)"/></svg>`;
+const keySvg=u=>`<svg class="${u?'used':''}" viewBox="0 0 42 22" aria-hidden="true"><path d="M18 9h22v5h-3v5h-4v-5h-3v4h-4v-4h-8z" fill="#e0a51c"/><circle cx="11" cy="11" r="10" fill="#ffd34d"/><circle cx="11" cy="11" r="10" fill="none" stroke="#e0a51c" stroke-width="2"/><circle cx="9" cy="11" r="3" fill="var(--page)"/></svg>`;
 let ticks=[],view='',run=null;
 const every=(f,ms)=>{const t=setInterval(f,ms);ticks.push(t);return t};
 function paint(html,{busy=false,hall='',top=true}={}){
@@ -77,7 +85,7 @@ function paint(html,{busy=false,hall='',top=true}={}){
   app.className=busy?'busy':''; if(top)scrollTo(0,0);
 }
 const on=(id,f)=>{const b=document.getElementById(id);if(b)b.onclick=f};
-function nav(){const h=location.hash.slice(1)||'doors';$('#nav').innerHTML=[['doors','Doors'],['apps','Apps'],['activities','Activities'],['rules','Rules'],['iphone','Set up']].map(([k,n])=>`<a href="#${k}" ${k===h?'class="on" aria-current="page"':''}>${n}</a>`).join('');$('#nav').hidden=!S.ready}
+function nav(){const h=location.hash.slice(1)||'doors';$('#nav').innerHTML=[['doors','Doors','<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18"/><circle cx="14.500" cy="12.500" r="1"/>'],['apps','Apps','<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>'],['activities','Activities','<path d="M12 20s-7.500-4.600-7.500-10A4.300 4.300 0 0 1 12 7.300 4.300 4.300 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z"/>'],['rules','Rules','<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>'],['iphone','Set up','<rect x="7" y="2.500" width="10" height="19" rx="2.500"/><path d="M11 18.500h2"/>']].map(([k,n,i])=>`<a href="#${k}" ${k===h?'class="on" aria-current="page"':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${i}</svg>${n}</a>`).join('');$('#nav').hidden=!S.ready||S.moved&&!APP}
 
 // ---------- doors ----------
 function doors(){
@@ -86,11 +94,11 @@ function doors(){
   const t={open:['Which door?',`${plural(left,'key')} left today. Each key opens your apps for ${r.mins} minutes.`],
     live:['Your key is working.',`You can open your apps until ${st.until}. After that the doors close again.`],
     gap:['Too soon.',`You can knock again at ${st.until}. Go and do something else.`],
-    cap:['No keys left today.',`You used all ${r.max}. New keys come tomorrow${r.open?' at '+st.until:''}.`],
+    cap:['No keys left today.',`New keys come tomorrow${r.open?' at '+st.until:''}.`],
     night:['The hallway is closed.',`The doors open at ${st.until}. Good night.`]}[st.k];
   paint(`<div class="stack"><h1>${t[0]}</h1><p>${t[1]}</p></div><div class="keys" role="img" aria-label="${D.passes.length} of ${r.max} keys used">${Array.from({length:r.max},(_,i)=>keySvg(i<D.passes.length)).join('')}</div>
    ${st.k==='live'?'<button class="main" id="re">Copy my key again</button><p class="say sm" id="res" role="status">Use this if Knock opens before your time is over.</p>':''}
-   <div class="facts"><div><b>${D.no}</b><span>times you walked away today</span></div><div><b>${mins} min</b><span>of keys used today</span></div></div>`,
+   <div class="facts"><div><b>${D.no}</b><span>times you walked away today</span></div><div><b>${mins} min</b><span>of keys used today</span></div></div>${APP||HOSTED?'':'<div class="note"><b>Get the Knock app</b><span>Full screen, with its own icon.</span><a class="b" href="#app-icon">Show me how</a></div>'}`,
    {hall:A.map(a=>door(a,st.k==='live'&&st.app===a.id?1:0,'button')).join('')});
   on('re',async()=>{const ok=await copy(keyText(Date.now(),Math.max(0,Math.floor((st.end-Date.now())/6e4))));$('#res').textContent=ok?'Copied. Open your app now.':'Your phone did not allow the copy. Try once more.'});
   app.querySelectorAll('.door').forEach(b=>b.onclick=()=>{if(status().k==='open')ask(b.dataset.app)});
@@ -170,7 +178,7 @@ function opened(){
   on('no',()=>{touch().no++;save();run=null;away()});
   on('take',async()=>{ if(status().k!=='open')return doors();
     const now=Date.now(),k=keyText(now,m);const cp=copy(k);touch().passes.push({at:now,app:a.id,mins:m});save();run=null;const ok=await cp;view='taken';
-    paint(`<div class="stack"><h1>${ok?`Open ${esc(a.name)} now.`:'Copy your key.'}</h1><p>${ok?`Your key is copied and works until ${hm(new Date(now+m*6e4))}. Don't copy anything else before you open the app.`:'Tap the box, choose Select All, then Copy. Then open the app.'}</p></div>${why?`<p class="read">You want to: ${esc(why)}</p>`:''}${ok?'':`<textarea id="kt" readonly>${esc(k)}</textarea>`}${a.url?`<a class="b main" href="${a.url}" ${HOSTED?'target="_blank"':''} rel="noopener">Open ${esc(a.name)}</a><p class="mute">If the website opens instead of the app, go to your Home Screen and open the app there.</p>`:`<p class="mute">Go to your Home Screen and tap ${esc(a.name)}.</p>`}`,{hall:door(a,1,'div','big')});
+    paint(`<div class="stack"><h1>${ok?`Open ${esc(a.name)} now.`:'Copy your key.'}</h1><p>${ok?`Your key is copied and works until ${hm(new Date(now+m*6e4))}. Don't copy anything else before you open the app.`:'Tap the box, choose Select All, then Copy. Then open the app.'}</p></div>${why?`<p class="read">You want to: ${esc(why)}</p>`:''}${ok?'':`<textarea id="kt" readonly>${esc(k)}</textarea>`}${APP&&SCHEMES[a.id]?`<a class="b main" href="${SCHEMES[a.id]}">Open ${esc(a.name)}</a><p class="mute">If nothing happens, go to your Home Screen and tap ${esc(a.name)}.</p>`:a.url?`<a class="b main" href="${a.url}" ${HOSTED?'target="_blank"':''} rel="noopener">Open ${esc(a.name)}</a><p class="mute">If the website opens instead of the app, go to your Home Screen and open the app there.</p>`:`<p class="mute">Go to your Home Screen and tap ${esc(a.name)}.</p>`}`,{hall:door(a,1,'div','big')});
   });
 }
 
@@ -194,7 +202,7 @@ function activities(top=true){
    <ul class="pick">${A.map(a=>`<li><label for="c-${esc(a.id)}"><input type="checkbox" id="c-${esc(a.id)}" data-id="${esc(a.id)}" ${S.acts.includes(a.id)?'checked':''}><span class="t">${esc(a.name)}<small>${esc(a.d)}</small></span></label>${a.own?`<button class="mini" data-del="${esc(a.id)}" aria-label="Remove ${esc(a.name)}">Remove</button>`:''}<button class="mini" data-try="${esc(a.id)}" aria-label="Try ${esc(a.name)}">Try</button></li>`).join('')}</ul>
    <p class="say" role="status" id="am"></p>
    <form class="stack" id="mf2"><h3><label for="mn2">Add your own activity</label></h3><input type="text" id="mn2" maxlength="60" placeholder="For example: read one page of my book" autocomplete="off"><div class="add"><select id="ms2" aria-label="How long">${[15,30,60,120,300].map(s=>`<option value="${s}" ${s===60?'selected':''}>${s<60?s+' seconds':plural(s/60,'minute')}</option>`).join('')}</select><button>Add</button></div></form>
-   <div><label class="rule" for="rn"><span>Activities each time</span><select id="rn">${[1,2,3].map(n=>`<option ${n===r.n?'selected':''}>${n}</option>`).join('')}</select></label>
+   <div class="rules"><label class="rule" for="rn"><span>Activities each time</span><select id="rn">${[1,2,3].map(n=>`<option ${n===r.n?'selected':''}>${n}</option>`).join('')}</select></label>
    <label class="rule" for="rg"><span>One more after each key, up to 3</span><input type="checkbox" id="rg" ${r.grow?'checked':''}></label></div>${nextBtn('Next: time rules','rules')}`,{top});
   app.querySelectorAll('.pick input').forEach(i=>i.onchange=()=>{const id=i.dataset.id;if(i.checked)S.acts.push(id);else if(S.acts.length===1){i.checked=true;$('#am').textContent='Keep at least one activity.';return}else S.acts=S.acts.filter(x=>x!==id);$('#am').textContent='';save(1)});
   app.querySelectorAll('[data-try]').forEach(b=>b.onclick=()=>{run={test:true,app:myApps()[0],list:[A.find(a=>a.id===b.dataset.try)],i:0};step()});
@@ -209,7 +217,7 @@ function rulesPage(note='',top=true){
   const hi=Math.max(4,...W.map(w=>w.no+w.p));
   paint(`${stepBar(3)}<div class="stack"><h1>How strict should it be?</h1><p>${strict?'A stricter rule starts now. An easier rule starts tomorrow, so you can\'t change it in a weak moment.':'You can change these freely until you use your first key. After that, easier rules start the next day.'}</p></div>
    ${S.pend?`<div class="note"><b>Your easier rules start tomorrow.</b><span>Today: ${plural(now.max,'key')} of ${now.mins} minutes, ${now.gap} minutes apart.</span></div>`:''}
-   <div>${sel('r1','Minutes for each key',[3,5,10,15,20,30],c.mins,v=>v+' min')}${sel('r2','Keys each day',[1,2,3,4,5,6,8],c.max,v=>v)}${sel('r3','Wait between keys',[0,15,30,45,60,90,120],c.gap,v=>v?v+' min':'None')}${sel('r4','Closes at night',[20,21,22,23,24],c.close,v=>v===24?'Midnight':hr(v))}${sel('r5','Opens in the morning',[0,5,6,7,8,9,10],c.open,v=>v?hr(v):'Midnight')}</div>
+   <div class="rules">${sel('r1','Minutes for each key',[3,5,10,15,20,30],c.mins,v=>v+' min')}${sel('r2','Keys each day',[1,2,3,4,5,6,8],c.max,v=>v)}${sel('r3','Wait between keys',[0,15,30,45,60,90,120],c.gap,v=>v?v+' min':'None')}${sel('r4','Closes at night',[20,21,22,23,24],c.close,v=>v===24?'Midnight':hr(v))}${sel('r5','Opens in the morning',[0,5,6,7,8,9,10],c.open,v=>v?hr(v):'Midnight')}</div>
    <p class="say" role="status">${note||`At most ${c.mins*c.max} minutes a day.`}</p>
    ${S.ready?`<h2>Your last 7 days</h2><div class="week">${W.map(w=>`<div><i class="wn" style="height:${w.no/hi*90}px"></i><i class="wp" style="height:${w.p/hi*90}px"></i>${w.n}</div>`).join('')}</div><p class="legend"><span><i class="wn"></i>Walked away (${W.reduce((a,w)=>a+w.no,0)})</span><span><i class="wp"></i>Keys used (${W.reduce((a,w)=>a+w.p,0)})</span></p>`:''}${nextBtn('Next: set up my iPhone','iphone')}`,{top});
   ['r1','r2','r3','r4','r5'].forEach(id=>document.getElementById(id).onchange=()=>{
@@ -223,6 +231,7 @@ function rulesPage(note='',top=true){
 function iphone(){
   view='iphone';const A=myApps(),n=A.map(a=>esc(a.name)),one=n[0],u=t=>`<b>${t}</b>`;
   paint(`${stepBar(4)}<div class="stack"><h1>Put the doors on your iPhone</h1><p>You do this once in Shortcuts, a free app from Apple that is already on your iPhone. These steps are for iOS 18.</p></div>
+  ${APP||HOSTED?'':'<div class="note"><b>Do you want the Knock app?</b><span>Add it to your Home Screen first, then do these steps.</span><a class="b" href="#app-icon">Show me how</a></div>'}
   <div class="stack"><h2>What you will build</h2><div class="card" role="img" aria-label="The finished automation: Format Current Date. Get Clipboard. If Clipboard contains Formatted Date. Otherwise, open the Knock link. End If."><div class="act">Format <u>Current Date</u>, custom: <u>HHmm</u></div><div class="act">Get Clipboard</div><div class="act">If <u>Clipboard</u> <u>contains</u> <u>Formatted Date</u></div><div class="act">Otherwise</div><div class="act in">Open <u>the Knock link</u></div><div class="act">End If</div></div></div>
   <ol class="steps">
    <li><div><p>Copy the Knock link.</p><button id="cl">Copy link</button><p class="url mute">${URL_}</p></div></li>
@@ -243,8 +252,7 @@ function iphone(){
   <div class="stack"><h2>Make it stricter</h2><p>These are optional. A shortcut can be switched off, and it can't close an app when your time is over. These help with both.</p></div>
   <div><details><summary>Ring when the time is over</summary><div><p>In the automation, add ${u('Start Timer')} and drag it just under the If line. Set it to ${S.rules.mins} minutes. It starts again if you reopen the app.</p></div></details>
   <details><summary>Add Apple's own daily limit</summary><div><p>Settings, ${u('Screen Time')}, ${u('App Limits')}, ${u('Add Limit')}. Choose the same apps, set ${S.rules.mins*S.rules.max} minutes, and turn on ${u('Block at End of Limit')}.</p><p>Then tap ${u('Lock Screen Time Settings')} and let someone you trust type the passcode.</p></div></details>
-  <details><summary>Close the website too</summary><div><p>The automation sees only the app. Log out of ${list(n)} in Safari.</p></div></details>
-  <details><summary>Put Knock on your Home Screen</summary><div><p>Hold this picture and save it to Photos.</p><img src="icon.png" width="96" height="96" alt="Knock icon: a pink door with a gold knob" style="border-radius:22px"><p>In Shortcuts, tap ${u('+')}, add ${u('Open URLs')} and paste the Knock link. Tap the arrow next to its name, then ${u('Add to Home Screen')}. Name it Knock, tap the icon, and choose the picture.</p></div></details></div>
+  <details><summary>Close the website too</summary><div><p>The automation sees only the app. Log out of ${list(n)} in Safari.</p></div></details></div>
   ${S.ready?'':'<button class="main" id="fin">Finish</button>'}`);
   on('cl',async()=>{$('#cl').textContent=await copy(URL_)?'Copied':'Hold the link below to copy it'});
   on('t1',async()=>{$('#s1').textContent=await copy('Knock: locked')?`Locked. Open ${A[0].name} now. Knock should appear.`:'Your phone did not allow the copy. Copy any word instead.'});
@@ -253,12 +261,41 @@ function iphone(){
   on('fin',()=>{S.ready=true;save(1);location.hash='doors'});
 }
 
+// ---------- the Home Screen app ----------
+function welcome(){
+  view='welcome';const demo=['tiktok','instagram','youtube'].map(id=>allApps().find(a=>a.id===id));
+  paint(`<div class="stack"><h1>Knock</h1><p class="read">Do a short activity before social media opens. You choose the apps, the activities and the time.</p></div>
+   <div class="stack">${APP||HOSTED?'<a class="b main" href="#apps">Start</a>':'<a class="b main" href="#app-icon">Get the app</a><a class="b" href="#apps">Use it in Safari</a>'}</div>`,{hall:demo.map(a=>door(a)).join('')});
+  const d=app.querySelector('.doors');d.scrollLeft=(d.scrollWidth-d.clientWidth)/2;
+}
+function appIcon(){
+  view='app-icon';const u=t=>`<b>${t}</b>`,share='<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 6.500L12 3l4 3.500M7 10H5v11h14V10h-2"/></svg>';
+  paint(`<div class="iconrow"><img src="icon-180.png" width="92" height="92" alt="Knock icon: a pink door with a gold knob"><div><h1>Get the app</h1><p class="mute">It is free and takes a minute.</p></div></div>
+   <ol class="steps"><li><div><p>In Safari, tap ${u('Share')} ${share}.</p></div></li>
+   <li><div><p>Scroll down and tap ${u('Add to Home Screen')}. Then tap ${u('Add')}.</p></div></li>
+   <li><div><p>Come back here and tap this button.</p><button class="main" id="mv">I added the app</button></div></li></ol>
+   <div class="card"><p>${S.ready?'Your apps, activities, rules and today\'s keys go with you into the app. ':''}From then on, this page only sends you to the app, so you have one set of keys. Your Shortcuts automation keeps working with the same link.</p></div>
+   <button class="link" id="bk">Not now</button>`);
+  local();
+  on('mv',()=>{S.moved=true;save();location.hash='doors';route()});on('bk',()=>{location.hash=S.ready?'doors':'start'});
+}
+// What Safari shows once the app is installed. The automation opens this page, because iPhone opens links in Safari.
+function locked(){
+  view='locked';
+  paint(`<div class="stack"><h1>The door is locked.</h1><p class="read">Go to your Home Screen and open Knock to earn a key. Or close this and do something else.</p></div>
+   <div class="iconrow"><img src="icon-180.png" width="72" height="72" alt=""><b>Look for this icon</b></div>
+   <button class="link" id="un">I don't have the app any more</button><p class="say sm" role="status" id="us"></p>`,{hall:myApps().map(a=>door(a)).join('')});
+  on('un',()=>{const b=$('#un');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Use Knock in Safari again';$('#us').textContent='You will get new keys here tomorrow, not today.';return}
+    S.moved=false;S.lockDay=dkey();save();route()});
+}
+
 // ---------- start ----------
 function route(){run=null;const h=location.hash.slice(1);nav();
-  if(h==='apps')apps();else if(h==='activities')activities();else if(h==='rules')rulesPage();else if(h==='iphone')iphone();else if(!S.ready)apps();else doors()}
+  if(S.moved&&!APP)locked();else if(h==='app-icon'&&!APP&&!HOSTED)appIcon();else if(h==='apps')apps();else if(h==='activities')activities();else if(h==='rules')rulesPage();else if(h==='iphone')iphone();else if(!S.ready)welcome();else doors()}
 addEventListener('hashchange',route);
+if(!HOSTED&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(['doors','away'].includes(view)||view==='taken'&&Date.now()-(Object.values(S.days).flatMap(d=>d.passes||[]).at(-1)?.at||0)>3e4)){view='';if(['','doors'].includes(location.hash.slice(1)))route()}});
 const c=connect();
-if(had)route();
-Promise.race([c,wait(6000)]).then(()=>{if(!had||['doors','apps'].includes(view)&&!document.activeElement?.matches('input,select'))route()});
+if(had){local();route()}
+Promise.race([c,wait(6000)]).then(()=>{if(!had||['doors','apps','welcome'].includes(view)&&!document.activeElement?.matches('input,select'))route()});
 }

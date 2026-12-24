@@ -87,3 +87,5 @@ const READS=[
  ['Warm sand','The temperature of the sand decides whether young green turtles are male or female. Warmer sand produces more females. Scientists worry that rising temperatures could leave some beaches with very few males.','What does warmer sand produce?','More females','More males','More eggs'],
  ['A wall you cannot see','Many people believe you can see the Great Wall of China from the Moon. You cannot. The wall is very long but only a few metres wide, and its colour is similar to the land around it.','Why is it hard to see?','It is narrow','It is short','It is under trees']
 ];
+// Links that open the installed app itself. Used in the Home Screen app, where web links stay inside Knock.
+const SCHEMES={instagram:'instagram://app',tiktok:'snssdk1233://',snapchat:'snapchat://',youtube:'youtube://',x:'twitter://',facebook:'fb://',threads:'barcelona://',reddit:'reddit://',telegram:'tg://',whatsapp:'whatsapp://',pinterest:'pinterest://',discord:'discord://',twitch:'twitch://',linkedin:'linkedin://'};
