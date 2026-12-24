@@ -3,6 +3,9 @@ const $=s=>document.querySelector(s), app=$('#app'), LS='knock-v1', HOSTED=/(^|\
  URL_=HOSTED?'https://claude.ai/artifact/1MhW1FrPVnHsw3gtCSjPvR':location.origin+location.pathname; // on its own website, Knock's link is wherever it is hosted
 // Opened from the Home Screen icon. iPhone gives that app its own storage, apart from Safari's.
 const APP=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+// Opens the Home Screen app instead of Safari. Apple does not document webapp://; it was reported working from
+// Shortcuts on iOS 16.4 and later, and failing on some iOS 26 versions, so the normal link stays available.
+const APP_URL=URL_.replace(/^https?:/,'webapp:'), LINK=APP?APP_URL:URL_;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pick=a=>a[Math.floor(Math.random()*a.length)], wait=ms=>new Promise(r=>setTimeout(r,ms));
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -234,7 +237,7 @@ function iphone(){
   ${APP||HOSTED?'':'<div class="note"><b>Do you want the Knock app?</b><span>Add it to your Home Screen first, then do these steps.</span><a class="b" href="#app-icon">Show me how</a></div>'}
   <div class="stack"><h2>What you will build</h2><div class="card" role="img" aria-label="The finished automation: Format Current Date. Get Clipboard. If Clipboard contains Formatted Date. Otherwise, open the Knock link. End If."><div class="act">Format <u>Current Date</u>, custom: <u>HHmm</u></div><div class="act">Get Clipboard</div><div class="act">If <u>Clipboard</u> <u>contains</u> <u>Formatted Date</u></div><div class="act">Otherwise</div><div class="act in">Open <u>the Knock link</u></div><div class="act">End If</div></div></div>
   <ol class="steps">
-   <li><div><p>Copy the Knock link.</p><button id="cl">Copy link</button><p class="url mute">${URL_}</p></div></li>
+   <li><div><p>Copy the Knock link.</p><button id="cl">Copy link</button><p class="url mute">${LINK}</p>${APP?`<p class="sm mute">This link opens the app itself. If it does not work on your iPhone, use ${URL_}, which opens Safari.</p>`:''}</div></li>
    <li><div><p>Open ${u('Shortcuts')}. Tap ${u('Automation')} at the bottom, then ${u('New Automation')} or ${u('+')}, then ${u('App')}.</p></div></li>
    <li><div><p>Tap ${u('Choose')} and tick ${list(n.map(u))}. Tap ${u('Done')}.</p><p>Keep ${u('Is Opened')} on, choose ${u('Run Immediately')}, and tap ${u('Next')}.</p></div></li>
    <li><div><p>Tap ${u('New Blank Automation')}. Some versions call it ${u('Create New Shortcut')}.</p></div></li>
@@ -254,7 +257,7 @@ function iphone(){
   <details><summary>Add Apple's own daily limit</summary><div><p>Settings, ${u('Screen Time')}, ${u('App Limits')}, ${u('Add Limit')}. Choose the same apps, set ${S.rules.mins*S.rules.max} minutes, and turn on ${u('Block at End of Limit')}.</p><p>Then tap ${u('Lock Screen Time Settings')} and let someone you trust type the passcode.</p></div></details>
   <details><summary>Close the website too</summary><div><p>The automation sees only the app. Log out of ${list(n)} in Safari.</p></div></details></div>
   ${S.ready?'':'<button class="main" id="fin">Finish</button>'}`);
-  on('cl',async()=>{$('#cl').textContent=await copy(URL_)?'Copied':'Hold the link below to copy it'});
+  on('cl',async()=>{$('#cl').textContent=await copy(LINK)?'Copied':'Hold the link below to copy it'});
   on('t1',async()=>{$('#s1').textContent=await copy('Knock: locked')?`Locked. Open ${A[0].name} now. Knock should appear.`:'Your phone did not allow the copy. Copy any word instead.'});
   on('t2',async()=>{const D=today();if((D.tests||0)>=3){$('#s2').textContent='You used your 3 test keys today. Knock on a door to get a real one.';return}
     const ok=await copy(keyText(Date.now(),2));if(ok){touch().tests=(D.tests||0)+1;save()}$('#s2').textContent=ok?`Copied. Open ${A[0].name} now. It should stay open.`:'Your phone did not allow the copy. Try once more.'});
@@ -274,7 +277,7 @@ function appIcon(){
    <ol class="steps"><li><div><p>In Safari, tap ${u('Share')} ${share}.</p></div></li>
    <li><div><p>Scroll down and tap ${u('Add to Home Screen')}. Then tap ${u('Add')}.</p></div></li>
    <li><div><p>Come back here and tap this button.</p><button class="main" id="mv">I added the app</button></div></li></ol>
-   <div class="card"><p>${S.ready?'Your apps, activities, rules and today\'s keys go with you into the app. ':''}From then on, this page only sends you to the app, so you have one set of keys. Your Shortcuts automation keeps working with the same link.</p></div>
+   <div class="card"><p>${S.ready?'Your apps, activities, rules and today\'s keys go with you into the app. ':''}From then on, this page only sends you to the app, so you have one set of keys. Your Shortcuts automation keeps working. The next page shows how to make it open the app directly.</p></div>
    <button class="link" id="bk">Not now</button>`);
   local();
   on('mv',()=>{S.moved=true;save();location.hash='doors';route()});on('bk',()=>{location.hash=S.ready?'doors':'start'});
@@ -284,7 +287,9 @@ function locked(){
   view='locked';
   paint(`<div class="stack"><h1>The door is locked.</h1><p class="read">Go to your Home Screen and open Knock to earn a key. Or close this and do something else.</p></div>
    <div class="iconrow"><img src="icon-180.png" width="72" height="72" alt=""><b>Look for this icon</b></div>
+   <div class="card"><h3>Skip this page</h3><p>In Shortcuts, open your automation. In <b>Open URLs</b>, delete the link and paste the app link. Knock should then open by itself.</p><button id="al">Copy app link</button><p class="url mute">${APP_URL}</p></div>
    <button class="link" id="un">I don't have the app any more</button><p class="say sm" role="status" id="us"></p>`,{hall:myApps().map(a=>door(a)).join('')});
+  on('al',async()=>{$('#al').textContent=await copy(APP_URL)?'Copied':'Hold the link below to copy it'});
   on('un',()=>{const b=$('#un');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Use Knock in Safari again';$('#us').textContent='You will get new keys here tomorrow, not today.';return}
     S.moved=false;S.lockDay=dkey();save();route()});
 }
@@ -294,6 +299,9 @@ function route(){run=null;const h=location.hash.slice(1);nav();
   if(S.moved&&!APP)locked();else if(h==='app-icon'&&!APP&&!HOSTED)appIcon();else if(h==='apps')apps();else if(h==='activities')activities();else if(h==='rules')rulesPage();else if(h==='iphone')iphone();else if(!S.ready)welcome();else doors()}
 addEventListener('hashchange',route);
 if(!HOSTED&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Coming back to the app from the automation: show the doors, whatever page was open before.
+let left=0;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)left=Date.now();else if(APP&&S.ready&&Date.now()-left>20000&&['apps','activities','rules'].includes(view))location.hash='doors'});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(['doors','away'].includes(view)||view==='taken'&&Date.now()-(Object.values(S.days).flatMap(d=>d.passes||[]).at(-1)?.at||0)>3e4)){view='';if(['','doors'].includes(location.hash.slice(1)))route()}});
 const c=connect();
 if(had){local();route()}
